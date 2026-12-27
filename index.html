@@ -69,12 +69,6 @@
 
             <div class="menu-divider" role="separator"></div>
 
-            <!-- Minhas Atividades -->
-            <button class="menu-item active" data-page="tasks">
-                <span class="menu-icon" aria-hidden="true">📋</span> Minhas Tarefas
-                <span class="menu-badge" id="taskCount">0</span>
-            </button>
-
             <!-- Compartilhar WhatsApp -->
             <button class="menu-item" id="menuWhatsApp">
                 <span class="menu-icon" aria-hidden="true">📱</span> Enviar atividade por WhatsApp
@@ -84,6 +78,9 @@
             <button class="menu-item" id="menuEmail">
                 <span class="menu-icon" aria-hidden="true">📧</span> Enviar atividade por Email
             </button>
+
+            <details class="menu-group">
+            <summary class="menu-item"><span class="menu-icon" aria-hidden="true">💾</span> Dados e backup</summary>
 
             <!-- Importar Dados -->
             <label class="menu-item" id="importDataLabel" for="importFileInput" style="cursor:pointer;">
@@ -101,24 +98,20 @@
                 <span class="menu-icon" aria-hidden="true">📦</span> Arquivar Atividades Concluídas
             </button>
 
-            <div class="menu-divider" role="separator"></div>
-
-            <!-- Reset App -->
-            <button class="menu-item" id="resetAppBtn">
-                <span class="menu-icon" aria-hidden="true">🔄</span> Reset App
-            </button>
-
             <!-- Limpar Dados -->
             <button class="menu-item" id="clearAllData">
                 <span class="menu-icon" aria-hidden="true">🗑️</span> Limpar Dados
             </button>
-
-            <div class="menu-divider" role="separator"></div>
-
-            <!-- Sair -->
-            <button class="menu-item" id="logoutBtn">
-                <span class="menu-icon" aria-hidden="true">🚪</span> Sair
-            </button>
+            </details>
+            <footer class="footer">
+                <div class="signature">
+                    <span>By Adriano Monteiro</span>
+                    <span class="separator" aria-hidden="true">|</span>
+                    <a href="mailto:adri0mt@uni9.edu.br" class="email-link">📧 adri0mt@uni9.edu.br</a>
+                    <span class="separator" aria-hidden="true">|</span>
+                    <span>v3.0</span>
+                </div>
+            </footer>
         </nav>
     </aside>
 
@@ -128,18 +121,13 @@
 
             <!-- HEADER -->
             <header>
-                <button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button>
+                
                 <div class="header-title">
                     <img src="icon/apple-touch-icon.png" alt="gasControl" class="header-icon" width="28" height="28">
                     <h1>gasControl</h1>
                 </div>
                 <div class="header-actions">
-                    <button class="header-btn map" id="headerMap" title="Mapa">
-                        <img src="img/map.svg" alt="Mapa" class="icon-svg" width="22" height="22">
-                    </button>
-                    <button class="header-btn rdo" id="headerRDO" title="Gerar RDO">
-                        <img src="img/rdo.svg" alt="RDO" class="icon-svg" width="22" height="22">
-                    </button>
+                    
                 </div>
             </header>
 
@@ -182,16 +170,13 @@
             <!-- BOTÃO FLUTUANTE -->
             <button class="fab" id="fabAddTask" aria-label="Adicionar Nova Atividade">✚</button>
 
-            <!-- RODAPÉ -->
-            <footer class="footer">
-                <div class="signature">
-                    <span>By Adriano Monteiro</span>
-                    <span class="separator" aria-hidden="true">|</span>
-                    <a href="mailto:adri0mt@uni9.edu.br" class="email-link">📧 adri0mt@uni9.edu.br</a>
-                    <span class="separator" aria-hidden="true">|</span>
-                    <span>v3.0</span>
-                </div>
-            </footer>
+            <!-- NAVEGAÇÃO -->
+            <nav class="bottom-nav" aria-label="Navegação principal">
+                <button class="nav-item" id="headerMap" type="button"><span aria-hidden="true">🗺️</span>Rota</button>
+                <button class="nav-item" id="headerRDO" type="button"><span aria-hidden="true">📝</span>RDO</button>
+                <button class="menu-toggle nav-item" id="menuToggle" type="button" aria-label="Abrir menu"><span aria-hidden="true">⋯</span></button>
+            </nav>
+            
         </div>
     </main>
 
@@ -302,19 +287,22 @@
 
                 <div id="manutencaoFields">
                     <div class="rdo-field">
-                        <label for="rdoAtividadeSearch">📝 Buscar / Selecionar atividades</label>
-                        <input type="text" id="rdoAtividadeSearch" placeholder="Filtrar opções...">
-                        <div id="rdoAtividadeContainer" class="checkbox-group-container"></div>
-                        <div id="rdoAtividadeEmpty"
-                            style="display:none; color:var(--text-muted); text-align:center; padding:8px;">Nenhuma atividade encontrada.</div>
+                        <label for="rdoAtividadeDisplay">Atividade</label>
+                        <div class="activity-row">
+                            <input type="text" id="rdoAtividadeDisplay" readonly placeholder="Toque na lupa para escolher">
+                            <button type="button" id="btnAtividades" aria-label="Escolher atividade" aria-expanded="false" aria-controls="painelAtividades">🔍</button>
+                        </div>
                     </div>
-                    <div class="rdo-field">
-                        <label for="rdoAtividadeOutro">Personalizada (opcional)</label>
-                        <input type="text" id="rdoAtividadeOutro">
-                    </div>
-                    <div class="rdo-field">
-                        <label for="rdoAtividadeDisplay">Selecionadas:</label>
-                        <input type="text" id="rdoAtividadeDisplay" readonly>
+                    <div id="painelAtividades" hidden>
+                        <div class="rdo-field">
+                            <input type="text" id="rdoAtividadeSearch" placeholder="Filtrar opções..." aria-label="Filtrar atividades">
+                            <div id="rdoAtividadeContainer" class="checkbox-group-container"></div>
+                            <div id="rdoAtividadeEmpty" style="display:none; color:var(--text-muted); text-align:center; padding:8px;">Nenhuma atividade encontrada.</div>
+                        </div>
+                        <div class="rdo-field">
+                            <label for="rdoAtividadeOutro">Personalizada (opcional)</label>
+                            <input type="text" id="rdoAtividadeOutro">
+                        </div>
                     </div>
                     <input type="hidden" id="rdoAtividadeHidden" value="">
                 </div>
@@ -343,19 +331,6 @@
                 </div>
 
                 <div class="rdo-field">
-                    <label for="rdoOrdem">🔢 Nº Ordem</label>
-                    <input type="text" id="rdoOrdem">
-                </div>
-                <div class="rdo-field">
-                    <label for="rdoDataAtividade">📅 Data</label>
-                    <input type="date" id="rdoDataAtividade">
-                </div>
-                <div class="rdo-field">
-                    <label for="rdoObs">📝 Observação</label>
-                    <textarea id="rdoObs" rows="3"></textarea>
-                </div>
-
-                <div class="rdo-field">
                     <label for="modalAddressSearch">📍 Endereço</label>
                     <div class="modal-address-section">
                         <div class="search-header">
@@ -377,12 +352,25 @@
                             <input type="radio" name="taskPriority" value="planned" checked> Planejado
                         </label>
                         <label class="priority-option" data-value="attention">
-                            <input type="radio" name="taskPriority" value="attention"> Atenção
+                            <input type="radio" name="taskPriority" value="attention"> Corretiva
                         </label>
                         <label class="priority-option" data-value="critical">
-                            <input type="radio" name="taskPriority" value="critical"> Crítico
+                            <input type="radio" name="taskPriority" value="critical"> Emergência
                         </label>
                     </div>
+                </div>
+
+                <div class="rdo-field">
+                    <label for="rdoOrdem">🔢 Nº Ordem</label>
+                    <input type="text" id="rdoOrdem">
+                </div>
+                <div class="rdo-field">
+                    <label for="rdoDataAtividade">📅 Data</label>
+                    <input type="date" id="rdoDataAtividade">
+                </div>
+                <div class="rdo-field">
+                    <label for="rdoObs">📝 Observação</label>
+                    <textarea id="rdoObs" rows="3"></textarea>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block" id="modalSubmitBtn">✅ Adicionar Atividade</button>

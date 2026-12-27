@@ -46,6 +46,18 @@ const ATIVIDADES_MANUTENCAO = [
     "Troca de medidor", "Outro"
 ];
 
+// Data local no formato AAAA-MM-DD (toISOString() usa UTC)
+function dataLocal(d = new Date()) {
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// Cópia da atividade guardada dentro do RDO
+function resumoTarefa(t) {
+    const campos = ['id', 'text', 'ordem', 'data', 'createdAt', 'endereco', 'tipoAtividade', 'projeto', 'pep', 'tu', 'pocc'];
+    return Object.fromEntries(campos.map(c => [c, t[c] ?? '']));
+}
+
 // =============================================
 // CLASSE PRINCIPAL
 // =============================================
@@ -86,6 +98,7 @@ class TaskManager {
 
         this.historicoAtividades = this.carregarHistorico();
         this.loadTasks();
+        this.congelarRDOs();
         this.loadProfile();
         this.initializeDOM();
         this.loadTheme();
@@ -173,8 +186,9 @@ class TaskManager {
         }
     }
 
-    saveProfile() {
-        const profile = {
+    // lerFormulario = false grava this.profile como está (importação e reset)
+    saveProfile(lerFormulario = true) {
+        const profile = !lerFormulario ? this.profile : {
             name: this.modalName.value.trim(),
             email: this.modalEmail.value.trim(),
             avatar: this.modalAvatar.textContent || '👤',
@@ -431,8 +445,9 @@ class TaskManager {
     // =============================================
     renderAddress(endereco) {
         const enderecoStr = this.formatAddressSimple(endereco);
-        const lat = endereco.lat ?? '';
-        const lon = endereco.lon ?? '';
+        const num = v => Number.isFinite(parseFloat(v)) ? parseFloat(v) : '';
+        const lat = num(endereco.lat);
+        const lon = num(endereco.lon);
         const coords = this.formatCoordinates(lat, lon);
         const query = encodeURIComponent(coords || enderecoStr);
         const hasCoords = Boolean(coords);
@@ -639,7 +654,7 @@ class TaskManager {
             return;
         }
 
-        this.modalSuggestions.innerHTML = topResults.map(item => {
+        this.modalSuggestions.innerHTML = topResults.map((item, i) => {
             const road = item.address?.road || '';
             const houseNumber = item.address?.house_number || '';
             const suburb = item.address?.suburb || item.address?.neighbourhood || '';
@@ -655,9 +670,9 @@ class TaskManager {
             const shortName = addressLine.length > 60 ? addressLine.substring(0, 60) + '…' : addressLine;
 
             return `
-                <div class="modal-suggestion-item" data-address='${JSON.stringify(item)}'>
+                <div class="modal-suggestion-item" data-index="${i}">
                     <span class="suggestion-icon">📍</span>
-                    <span class="suggestion-text">${shortName}</span>
+                    <span class="suggestion-text">${escapeHtml(shortName)}</span>
                 </div>
             `;
         }).join('');
@@ -670,7 +685,8 @@ class TaskManager {
             el.addEventListener('click', (e) => {
                 e.stopPropagation();
                 try {
-                    const addressData = JSON.parse(el.dataset.address);
+                    const addressData = topResults[Number(el.dataset.index)];
+                    if (!addressData) return;
                     this.selectAddressModal(addressData);
                     this.modalSuggestions.classList.remove('active');
                 } catch (err) {
@@ -717,7 +733,7 @@ class TaskManager {
         this.selectedAddress = address;
         this.modalSelectedText.innerHTML = `
             <strong>📍 Endereço:</strong><br>
-            ${this.formatAddressSimple(address)}
+            ${escapeHtml(this.formatAddressSimple(address))}
         `;
         this.modalSelectedAddress.classList.add('active');
         this.modalSuggestions.classList.remove('active');
@@ -788,7 +804,9 @@ class TaskManager {
         const canvas = document.getElementById('rdoAssinaturaCanvas');
         if (!canvas) return '';
         try {
-            return canvas.toDataURL('image/png');
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            const temTraco = pixels.some((v, i) => i % 4 === 3 && v > 0);
+            return temTraco ? canvas.toDataURL('image/png') : '';
         } catch (e) {
             console.warn('Erro ao capturar assinatura:', e);
             return '';
@@ -839,9 +857,7 @@ class TaskManager {
         const termo = filtro.toLowerCase().trim();
         let atividades = ATIVIDADES_MANUTENCAO;
 
-        if (termo) {
-            atividades = atividades.filter(atv => atv.toLowerCase().includes(termo));
-        }
+        const combina = atv => !termo || atv.toLowerCase().includes(termo);
 
         const historico = this.carregarHistorico();
         const ordenadas = [...atividades].sort((a, b) => {
@@ -853,19 +869,14 @@ class TaskManager {
             return a.localeCompare(b);
         });
 
-        if (ordenadas.length === 0) {
-            container.innerHTML = '';
-            if (empty) empty.style.display = 'block';
-            return;
-        }
-        if (empty) empty.style.display = 'none';
+        if (empty) empty.style.display = ordenadas.some(combina) ? 'none' : 'block';
 
         const selecionados = this.getAtividadesSelecionadas();
 
         container.innerHTML = ordenadas.map(atv => {
             const isRecente = historico.slice(0, 5).includes(atv);
             return `
-                <label class="checkbox-item" data-value="${atv}" ${isRecente ? 'data-recente="true"' : ''}>
+                <label class="checkbox-item" data-value="${atv}" ${combina(atv) ? '' : 'style="display:none"'} ${isRecente ? 'data-recente="true"' : ''}>
                     <input type="checkbox" class="atividade-checkbox" value="${atv}" 
                         ${selecionados.includes(atv) ? 'checked' : ''}>
                     <span>${atv}</span>
@@ -949,6 +960,9 @@ class TaskManager {
         };
 
         this.tasks.push(task);
+            if (task.tipoAtividade !== 'comissionamento') {
+                try { localStorage.setItem('ultimaAtividade', task.text); } catch (e) { /* sem espaço */ }
+            }
         this.saveTasks();
         this.render();
         this.closeTaskModal();
@@ -1007,6 +1021,7 @@ class TaskManager {
             showToast('⚠️ Atividade não encontrada');
             return;
         }
+        if (!confirm(`Excluir "${task.text}"?`)) return;
         this.tasks = this.tasks.filter(t => t.id !== id);
         this.saveTasks();
         this.render();
@@ -1129,8 +1144,8 @@ class TaskManager {
         const statusIcon = task.completed ? '✅' : '⏳';
         const priorityMap = {
             'planned': '📌 Planejado',
-            'attention': '⚠️ Atenção',
-            'critical': '🚨 Crítico'
+            'attention': '⚠️ Corretiva',
+            'critical': '🚨 Emergência'
         };
         const priorityLabel = priorityMap[task.priority] || '📌 Planejado';
 
@@ -1183,9 +1198,9 @@ class TaskManager {
 
         if (task.endereco) {
             const enderecoStr = this.formatAddressSimple(task.endereco);
-            const lat = task.endereco.lat || '';
-            const lon = task.endereco.lon || '';
-            const hasCoords = lat && lon;
+            const lat = parseFloat(task.endereco.lat);
+            const lon = parseFloat(task.endereco.lon);
+            const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
             const googleUrl = hasCoords
                 ? `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`
                 : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoStr)}`;
@@ -1216,7 +1231,7 @@ class TaskManager {
                 html += `
                 <div class="detail-item">
                     <div class="detail-label">📋 Comissionamento</div>
-                    <div class="detail-value">${campos.join('<br>')}</div>
+                    <div class="detail-value">${campos.map(escapeHtml).join('<br>')}</div>
                 </div>
             `;
             }
@@ -1422,8 +1437,8 @@ class TaskManager {
                 const statusLabel = {
                     'completed': '✅ Concluída',
                     'planned': '📌 Planejada',
-                    'attention': '⚠️ Atenção',
-                    'critical': '🚨 Crítica'
+                    'attention': '⚠️ Corretiva',
+                    'critical': '🚨 Emergência'
                 }[status] || '📌 Planejada';
 
                 const popupContent = `
@@ -1966,8 +1981,8 @@ class TaskManager {
                 const statusLabel = {
                     'completed': '✅ Concluída',
                     'planned': '📌 Planejada',
-                    'attention': '⚠️ Atenção',
-                    'critical': '🚨 Crítica'
+                    'attention': '⚠️ Corretiva',
+                    'critical': '🚨 Emergência'
                 }[status] || '📌 Planejada';
 
                 const popupContent = `
@@ -2305,6 +2320,29 @@ class TaskManager {
     // =============================================
     // MODAIS (ABRIR/FECHAR)
     // =============================================
+    mostrarListaAtividades(abrir) {
+        const painel = document.getElementById('painelAtividades');
+        const botao = document.getElementById('btnAtividades');
+        if (painel) painel.hidden = !abrir;
+        if (botao) botao.setAttribute('aria-expanded', String(abrir));
+    }
+
+    preencherUltimaAtividade() {
+        const recente = this.tasks
+            .filter(t => t.tipoAtividade !== 'comissionamento')
+            .sort((a, b) => b.id - a.id)[0];
+        const texto = localStorage.getItem('ultimaAtividade') || recente?.text || '';
+        const itens = texto.split(';').map(x => x.trim()).filter(Boolean);
+        this.renderizarAtividades('');
+        this.rdoAtividadeContainer?.querySelectorAll('.atividade-checkbox').forEach(cb => {
+            cb.checked = itens.includes(cb.value);
+        });
+        if (this.rdoAtividadeOutro) {
+            this.rdoAtividadeOutro.value = itens.filter(i => !ATIVIDADES_MANUTENCAO.includes(i)).join('; ');
+        }
+        this.atualizarAtividade();
+    }
+
     openTaskModal(taskId = null) {
         console.log('📂 Abrindo modal...', taskId);
         this.editingTaskId = taskId;
@@ -2356,7 +2394,7 @@ class TaskManager {
                     this.selectedAddress = { ...task.endereco };
                     this.modalSelectedText.innerHTML = `
                         <strong>📍 Endereço:</strong><br>
-                        ${this.formatAddressSimple(task.endereco)}
+                        ${escapeHtml(this.formatAddressSimple(task.endereco))}
                     `;
                     this.modalSelectedAddress.classList.add('active');
                     this.modalAddressSearch.value = task.endereco.display_name || '';
@@ -2396,6 +2434,13 @@ class TaskManager {
             if (this.rdoAtividadeSearch) this.rdoAtividadeSearch.focus();
         }, 400);
         this.closeSidebar();
+
+        this.mostrarListaAtividades(false);
+        if (this.rdoAtividadeSearch) this.rdoAtividadeSearch.value = '';
+        if (taskId === null) {
+            this.preencherUltimaAtividade();
+            this.rdoDataAtividade.value = dataLocal();
+        }
     }
 
     closeTaskModal() {
@@ -2438,8 +2483,8 @@ class TaskManager {
         document.getElementById('profileJornadaInicio').value = this.profile.jornadaInicio || '08:00';
         document.getElementById('profileJornadaFim').value = this.profile.jornadaFim || '17:00';
         const logotipo = this.profile.logotipo || '';
+        document.getElementById('profileLogotipoImg').setAttribute('src', logotipo);
         if (logotipo) {
-            document.getElementById('profileLogotipoImg').src = logotipo;
             document.getElementById('profileLogotipoPreview').style.display = 'block';
             document.getElementById('profileLogotipoRemover').style.display = 'inline';
         } else {
@@ -2473,7 +2518,7 @@ class TaskManager {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `atividades_${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = `atividades_${dataLocal()}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -2492,11 +2537,21 @@ class TaskManager {
                     return;
                 }
                 if (data.profile) {
-                    this.profile = data.profile;
-                    this.saveProfile();
+                    const texto = Object.entries(data.profile).filter(([, v]) => typeof v === 'string');
+                    this.profile = { ...this.profile, ...Object.fromEntries(texto) };
+                    if (!String(this.profile.logotipo || '').startsWith('data:image/')) this.profile.logotipo = '';
+                    this.saveProfile(false);
                 }
-                const count = data.tasks.length;
-                this.tasks = data.tasks;
+                // Normaliza campos que vão para dentro do HTML
+                const base = Date.now();
+                const tarefas = data.tasks.filter(t => t && typeof t === 'object').map((t, i) => ({
+                    ...t,
+                    id: Number.isSafeInteger(Number(t.id)) && Number(t.id) > 0 ? Number(t.id) : base + i,
+                    completed: t.completed === true,
+                    priority: ['planned', 'attention', 'critical'].includes(t.priority) ? t.priority : 'planned'
+                }));
+                const count = tarefas.length;
+                this.tasks = tarefas;
                 this.saveTasks();
                 this.render();
                 this.updateUI();
@@ -2526,7 +2581,7 @@ class TaskManager {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `arquivo_${new Date().toISOString().slice(0, 10)}.json`;
+            a.download = `arquivo_${dataLocal()}.json`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -2550,7 +2605,7 @@ class TaskManager {
             this.tasks = [];
             this.saveTasks();
             this.profile = { name: 'Usuário', email: 'usuario@email.com', avatar: '👤', equipe: '', escala: '', tecnico1: '', registro1: '', tecnico2: '', registro2: '', prefixo: '', tipoVeiculo: '', jornadaInicio: '08:00', jornadaFim: '17:00', jornadaDuracao: '09:00' };
-            this.saveProfile();
+            this.saveProfile(false);
             this.render();
             this.updateUI();
             showToast('🔄 App resetado com sucesso!');
@@ -2577,7 +2632,26 @@ class TaskManager {
     // =============================================
     // RDO
     // =============================================
-    openRDOGenerator() {
+    // RDOs antigos guardavam só os IDs: copia as atividades que ainda existem
+    congelarRDOs() {
+        try {
+            const rdos = JSON.parse(localStorage.getItem('rdos') || '[]');
+            let mudou = false;
+            rdos.forEach(r => {
+                if (r.atividades) return;
+                const achadas = (r.tarefas || []).map(id => this.tasks.find(t => t.id === id)).filter(Boolean);
+                if (achadas.length) { r.atividades = achadas.map(resumoTarefa); mudou = true; }
+            });
+            if (mudou) localStorage.setItem('rdos', JSON.stringify(rdos));
+        } catch (e) {
+            console.error('❌ Erro ao atualizar RDOs:', e);
+        }
+    }
+
+    openRDOGenerator(atividadesSalvas = []) {
+        this.editingRdoId = null;
+        const botaoSalvar = document.getElementById('rdoGeneratorSubmit');
+        if (botaoSalvar) botaoSalvar.textContent = '💾 Salvar RDO';
         console.log('📂 Abrindo gerador de RDO...');
         const profile = this.profile;
 
@@ -2610,7 +2684,7 @@ class TaskManager {
             usuario2Field.value = nome2 + reg2;
         }
 
-        this.loadTasksForRDO();
+        this.loadTasksForRDO(atividadesSalvas);
         this.clearDesvios();
         this.addDesvioRow();
 
@@ -2629,16 +2703,19 @@ class TaskManager {
         if (modal) modal.classList.add('active');
     }
 
-    loadTasksForRDO() {
+    loadTasksForRDO(atividadesSalvas = []) {
         const container = this.rdoTaskList;
         if (!container) return;
 
-        if (this.tasks.length === 0) {
+        const removidas = atividadesSalvas.filter(a => !this.tasks.some(t => t.id === a.id));
+        const lista = [...this.tasks, ...removidas];
+
+        if (lista.length === 0) {
             container.innerHTML = '<p style="color: var(--text-muted); padding: 12px;">Nenhuma atividade cadastrada.</p>';
             return;
         }
 
-        container.innerHTML = this.tasks.map(task => {
+        container.innerHTML = lista.map(task => {
             const date = task.data || (task.createdAt ? String(task.createdAt).split(',')[0] : 'Sem data');
             const order = task.ordem || 'Sem ordem';
 
@@ -2778,23 +2855,23 @@ class TaskManager {
 
         let rdos = JSON.parse(localStorage.getItem('rdos') || '[]');
 
+        const anteriores = rdos.find(r => r.id === this.editingRdoId)?.atividades || [];
+        const atividades = tarefasIds.map(id => {
+            const atual = this.tasks.find(t => t.id === id);
+            return atual ? resumoTarefa(atual) : anteriores.find(a => a.id === id);
+        }).filter(Boolean);
+
         if (this.editingRdoId) {
             const index = rdos.findIndex(r => r.id === this.editingRdoId);
             if (index !== -1) {
                 rdos[index] = {
                     ...rdos[index],
                     updatedAt: new Date().toISOString(),
-                    data: new Date().toISOString().slice(0, 10),
-                    equipe: profile.equipe || profile.name || '',
-                    veiculo: (profile.tipoVeiculo || '') + ' ' + (profile.prefixo || ''),
-                    tecnico1: profile.tecnico1 || profile.name || '',
-                    registro1: profile.registro1 || '',
-                    tecnico2: profile.tecnico2 || '',
-                    registro2: profile.registro2 || '',
                     tarefas: tarefasIds,
+                    atividades,
                     desvios,
                     observacao,
-                    assinatura: assinatura
+                    assinatura
                 };
                 showToast('✅ RDO atualizado!');
             } else {
@@ -2806,7 +2883,7 @@ class TaskManager {
             const rdo = {
                 id: Date.now(),
                 createdAt: new Date().toISOString(),
-                data: new Date().toISOString().slice(0, 10),
+                data: dataLocal(),
                 equipe: profile.equipe || profile.name || '',
                 veiculo: (profile.tipoVeiculo || '') + ' ' + (profile.prefixo || ''),
                 tecnico1: profile.tecnico1 || profile.name || '',
@@ -2814,6 +2891,7 @@ class TaskManager {
                 tecnico2: profile.tecnico2 || '',
                 registro2: profile.registro2 || '',
                 tarefas: tarefasIds,
+                atividades,
                 desvios,
                 observacao,
                 assinatura: assinatura
@@ -2860,8 +2938,8 @@ class TaskManager {
             const dataHora = r.createdAt ? new Date(r.createdAt).toLocaleString('pt-BR') : r.data;
             return `
                             <div style="border-bottom: 1px solid var(--border-color, #eee); padding: 10px 0;">
-                                <strong>${dataHora}</strong> - ${r.equipe} - ${(r.tarefas || []).length} atividades
-                                <br><small>${r.observacao || 'Sem observação'}</small>
+                                <strong>${escapeHtml(dataHora)}</strong> - ${escapeHtml(r.equipe)} - ${(r.tarefas || []).length} atividades
+                                <br><small>${escapeHtml(r.observacao || 'Sem observação')}</small>
                                 <div style="margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap;">
                                     <button class="btn btn-secondary btn-sm btn-editar-rdo" data-id="${r.id}">✏️ Editar</button>
                                     <button class="btn btn-secondary btn-sm btn-pdf-rdo" data-id="${r.id}">📄 Gerar PDF</button>
@@ -2904,7 +2982,10 @@ class TaskManager {
             return;
         }
 
-        this.openRDOGenerator();
+        this.openRDOGenerator(rdo.atividades || []);
+        this.editingRdoId = id;
+        const submitBtn = document.getElementById('rdoGeneratorSubmit');
+        if (submitBtn) submitBtn.textContent = '💾 Atualizar RDO';
 
         setTimeout(() => {
             const checkboxes = document.querySelectorAll('.rdo-task-checkbox');
@@ -2925,11 +3006,6 @@ class TaskManager {
             const obs = document.getElementById('rdoObservacao');
             if (obs) obs.value = rdo.observacao || '';
 
-            this.editingRdoId = id;
-
-            const submitBtn = document.getElementById('rdoGeneratorSubmit');
-            if (submitBtn) submitBtn.textContent = '💾 Atualizar RDO';
-
             console.log('✅ RDO carregado para edição:', rdo);
             showToast('✏️ Editando RDO...');
         }, 200);
@@ -2949,6 +3025,7 @@ class TaskManager {
     }
 
     excluirRDO(id) {
+        if (!confirm('Excluir este RDO?')) return;
         let rdos = JSON.parse(localStorage.getItem('rdos') || '[]');
         rdos = rdos.filter(r => r.id !== id);
         localStorage.setItem('rdos', JSON.stringify(rdos));
@@ -2985,20 +3062,18 @@ class TaskManager {
             return;
         }
 
-        const tarefasCompletas = (rdo.tarefas || []).map(taskId => {
-            const task = this.tasks ? this.tasks.find(t => t.id === taskId) : null;
-            if (!task) return null;
-            return {
-                text: task.text || '',
-                ordem: task.ordem || '',
-                endereco: task.endereco ? this.formatAddressSimple(task.endereco) : null,
-                tipoAtividade: task.tipoAtividade || 'manutencao',
-                projeto: task.projeto || '',
-                pep: task.pep || '',
-                tu: task.tu || '',
-                pocc: task.pocc || ''
-            };
-        }).filter(t => t !== null);
+        const origem = rdo.atividades
+            || (rdo.tarefas || []).map(id => this.tasks.find(t => t.id === id)).filter(Boolean);
+        const tarefasCompletas = origem.map(task => ({
+            text: task.text || '',
+            ordem: task.ordem || '',
+            endereco: task.endereco ? this.formatAddressSimple(task.endereco) : null,
+            tipoAtividade: task.tipoAtividade || 'manutencao',
+            projeto: task.projeto || '',
+            pep: task.pep || '',
+            tu: task.tu || '',
+            pocc: task.pocc || ''
+        }));
 
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('p', 'mm', 'a4');
@@ -3085,7 +3160,7 @@ class TaskManager {
         doc.setTextColor(...primaryColor);
         doc.text('RELATÓRIO DIÁRIO DE OPERAÇÕES', textStartX, y + 18);
 
-        const dataVal = rdo.data || new Date().toISOString().slice(0, 10);
+        const dataVal = rdo.data || dataLocal();
         const dataBoxWidth = 36;
         const dataBoxX = pageWidth - marginRight - dataBoxWidth - 4;
 
@@ -3406,7 +3481,7 @@ class TaskManager {
         }
 
         // ===== SALVAR =====
-        const dataRDO = rdo.data || new Date().toISOString().slice(0, 10);
+        const dataRDO = rdo.data || dataLocal();
         const dataClean = dataRDO.replace(/[/\\?%*:|"<>]/g, '-');
         const equipeClean = (rdo.equipe || 'equipe').replace(/\s+/g, '_');
 
@@ -3485,7 +3560,7 @@ class TaskManager {
         this.modalAvatar = document.getElementById('modalAvatar');
 
         // Botões de dados
-        this.clearAllData = document.getElementById('clearAllData');
+        this.clearAllDataBtn = document.getElementById('clearAllData');
         this.exportDataBtn = document.getElementById('exportDataBtn');
         this.importFileInput = document.getElementById('importFileInput');
         this.archiveTasksBtn = document.getElementById('archiveTasksBtn');
@@ -3724,8 +3799,8 @@ class TaskManager {
         if (this.resetAppBtn) {
             this.resetAppBtn.addEventListener('click', () => this.resetApp());
         }
-        if (this.clearAllData) {
-            this.clearAllData.addEventListener('click', () => this.clearAllData());
+        if (this.clearAllDataBtn) {
+            this.clearAllDataBtn.addEventListener('click', () => this.clearAllData());
         }
 
         // ----- FAB -----
@@ -3772,6 +3847,12 @@ class TaskManager {
         }
 
         // ----- Formulário de Atividade -----
+        ['btnAtividades', 'rdoAtividadeDisplay'].forEach(id => {
+            document.getElementById(id)?.addEventListener('click', () => {
+                this.mostrarListaAtividades(document.getElementById('painelAtividades').hidden);
+            });
+        });
+
         if (this.taskForm) {
             this.taskForm.addEventListener('submit', (e) => {
                 e.preventDefault();
@@ -3873,6 +3954,7 @@ class TaskManager {
         if (this.rdoGeneratorClose) {
             this.rdoGeneratorClose.addEventListener('click', () => {
                 if (this.rdoGeneratorModal) this.rdoGeneratorModal.classList.remove('active');
+                this.editingRdoId = null;
             });
         }
 
